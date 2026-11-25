@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
 import { CalendarCheck, Copy, ExternalLink, GripVertical, Layers, MapPin, RotateCcw, Split, Trash2 } from "lucide-react";
 import { Checkbox } from "../fields";
@@ -13,29 +13,42 @@ const PHASE_LANE_HEIGHT = 52;
 const NO_CONFLICTS = new Set();
 const NO_SELECTION = new Set();
 
-// Same greedy interval partitioning OOORow uses for overlapping time-off/
-// company-event bars — each phase goes in the first lane whose last-placed
-// phase doesn't overlap it, so genuinely overlapping phases (a real
-// scheduling conflict, or a duplicated one) stack into separate lanes
-// instead of rendering directly on top of each other. The common case (no
-// overlap) always resolves to a single lane, so it changes nothing there.
-function assignPhaseLanes(entries) {
-  const laneEnds = [];
-  const placed = [];
-  for (const entry of entries) {
-    // <= , not < — a phase ending the same day the next one starts is
-    // back-to-back, not overlapping (Onboarding ending the 14th and Install
-    // starting the 14th is the normal, expected handoff, not a conflict).
-    let lane = laneEnds.findIndex((end) => end <= entry.startDay);
-    if (lane === -1) {
-      lane = laneEnds.length;
-      laneEnds.push(entry.endDay);
-    } else {
-      laneEnds[lane] = entry.endDay;
-    }
-    placed.push({ ...entry, lane });
+// Overlapping phases (a real scheduling conflict, or several garages'
+// installs at once) stack into separate lanes instead of rendering on top
+// of each other. Lanes are kept STABLE across edits: each phase stays in the
+// lane it was in last render as long as it still fits there, and only
+// phases that no longer fit (or are new) get the first free lane. Without
+// this, every drag re-sorted and re-packed all lanes from scratch, so the
+// block you'd just moved — and others — jumped rows under the cursor.
+// Back-to-back phases (one ending the day the next starts) don't overlap.
+function assignPhaseLanes(entries, prevLaneById) {
+  const lanes = [];
+  const laneOf = new Map();
+  const fits = (lane, e) => (lanes[lane] || []).every((o) => o.endDay <= e.startDay || e.endDay <= o.startDay);
+  const put = (lane, e) => {
+    (lanes[lane] ||= []).push(e);
+    laneOf.set(e.id, lane);
+  };
+  const overlaps = (a, b) => a.startDay < b.endDay && b.startDay < a.endDay;
+  const rest = [];
+  for (const e of entries) {
+    const prev = prevLaneById?.get(e.id);
+    // Only phases that still overlap something keep a stacked lane; one that
+    // overlaps nothing goes back to the main row so the row can shrink.
+    const needsStacking = entries.some((o) => o !== e && overlaps(o, e));
+    if (prev != null && needsStacking && fits(prev, e)) put(prev, e);
+    else rest.push(e);
   }
-  return { placed, laneCount: Math.max(laneEnds.length, 1) };
+  for (const e of rest) {
+    let lane = 0;
+    while (!fits(lane, e)) lane++;
+    put(lane, e);
+  }
+  // Drop lanes left empty (e.g. after an overlap is resolved), keeping order.
+  const remap = new Map();
+  lanes.forEach((l, i) => l?.length && remap.set(i, remap.size));
+  const laneById = new Map([...laneOf].map(([id, lane]) => [id, remap.get(lane)]));
+  return { laneById, laneCount: Math.max(remap.size, 1) };
 }
 
 export default function LocationRow({
@@ -90,17 +103,29 @@ export default function LocationRow({
     [...location.phases].sort((a, b) => a.start.localeCompare(b.start)).map((p, i) => [p.id, i % 2])
   );
 
-  const { laneById, laneCount } = useMemo(() => {
-    const entries = location.phases
-      .map((p) => ({
-        id: p.id,
-        startDay: diffDays(rangeStart, parseDate(p.start)),
-        endDay: diffDays(rangeStart, parseDate(p.end)),
-      }))
-      .sort((a, b) => a.startDay - b.startDay);
-    const { placed, laneCount } = assignPhaseLanes(entries);
-    return { laneById: new Map(placed.map((e) => [e.id, e.lane])), laneCount };
-  }, [location.phases, rangeStart]);
+  // Recompute lanes when the phases change, seeded with the previous
+  // assignment so blocks keep their rows (React's "adjust state when props
+  // change" pattern — no effect, no extra paint).
+  const computeLanes = (prev) =>
+    assignPhaseLanes(
+      location.phases
+        .map((p) => ({
+          id: p.id,
+          startDay: diffDays(rangeStart, parseDate(p.start)),
+          endDay: diffDays(rangeStart, parseDate(p.end)),
+        }))
+        .sort((a, b) => a.startDay - b.startDay || a.endDay - b.endDay || a.id.localeCompare(b.id)),
+      prev
+    );
+  const [lanesFor, setLanesFor] = useState({ phases: location.phases, rangeStart });
+  const [lanes, setLanes] = useState(() => computeLanes(null));
+  let current = lanes;
+  if (lanesFor.phases !== location.phases || lanesFor.rangeStart !== rangeStart) {
+    current = computeLanes(lanes.laneById);
+    setLanesFor({ phases: location.phases, rangeStart });
+    setLanes(current);
+  }
+  const { laneById, laneCount } = current;
   const rowHeight = laneCount > 1 ? laneCount * PHASE_LANE_HEIGHT : ROW_HEIGHT;
 
   return (

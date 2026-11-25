@@ -252,7 +252,10 @@ export function useScheduleStore() {
           confirmed: p.confirmed,
           done: p.done,
           conflictAcknowledged: p.conflict_acknowledged,
-        }));
+        }))
+        // Postgres returns rows in no fixed order (an updated row tends to
+        // move to the end), so pin one: by start date, then id.
+        .sort((a, b) => (a.start || "").localeCompare(b.start || "") || a.id.localeCompare(b.id));
       return {
         id: l.id,
         name: l.name,

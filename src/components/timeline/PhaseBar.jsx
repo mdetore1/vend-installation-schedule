@@ -129,7 +129,7 @@ export default function PhaseBar({
     // the whole selected group moves together; otherwise just this phase does.
     const groupIds =
       mode === "move" && selected && selectedPhaseIds?.size > 1 ? [...selectedPhaseIds] : [phase.id];
-    dragState.current = { mode, startX: e.clientX, moved: false, shiftKey: e.shiftKey, groupIds };
+    dragState.current = { mode, startX: e.clientX, dx: 0, moved: false, shiftKey: e.shiftKey, groupIds };
     setDragMode(mode);
   }
 
@@ -138,15 +138,33 @@ export default function PhaseBar({
     if (!st) return;
     const dx = e.clientX - st.startX;
     if (Math.abs(dx) > MOVE_THRESHOLD) st.moved = true;
+    st.dx = dx;
     setDragDx(dx);
-    if (st.mode === "move") onMoving?.(dx, st.groupIds);
+    // Only a multi-phase group drag needs the other bars to follow live;
+    // reporting a single-phase drag re-rendered the whole calendar on every
+    // mouse move, which made bars lag behind the cursor.
+    if (st.mode === "move" && st.groupIds.length > 1) onMoving?.(dx, st.groupIds);
+  }
+
+  // Pointer capture lost without a pointerup (re-render, window blur, a
+  // touch cancel) — end the drag cleanly instead of leaving the bar stuck
+  // to the cursor. Nothing is saved.
+  function cancelDrag() {
+    const st = dragState.current;
+    if (!st) return;
+    dragState.current = null;
+    if (st.mode === "move" && st.groupIds.length > 1) onMoveEnd?.();
+    setDragMode(null);
+    setDragDx(0);
   }
 
   function onPointerUp() {
     const st = dragState.current;
     if (!st) return;
     dragState.current = null;
-    const deltaDays = Math.round(dragDx / pxPerDay);
+    // Read the distance from the ref, not dragDx state — state can be a
+    // render behind the last move, which dropped the bar off by a day or two.
+    const deltaDays = Math.round(st.dx / pxPerDay);
     if (st.moved && deltaDays !== 0) {
       if (st.mode === "move") {
         onMove(deltaDays, st.groupIds);
@@ -161,7 +179,7 @@ export default function PhaseBar({
       if (st.shiftKey) onToggleSelect?.();
       else onOpenChange?.(!open);
     }
-    if (st.mode === "move") onMoveEnd?.();
+    if (st.mode === "move" && st.groupIds.length > 1) onMoveEnd?.();
     setDragMode(null);
     setDragDx(0);
   }
@@ -271,6 +289,8 @@ export default function PhaseBar({
         onPointerDown={(e) => beginDrag(e, "move")}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={cancelDrag}
+        onLostPointerCapture={cancelDrag}
         onMouseEnter={() => setHovering(true)}
         onMouseLeave={() => setHovering(false)}
       >
@@ -318,6 +338,8 @@ export default function PhaseBar({
           onPointerDown={(e) => beginDrag(e, "resize-left")}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
           className="absolute left-0 top-0 h-full w-2.5 cursor-ew-resize opacity-0 group-hover:opacity-100"
         >
           <span className="absolute left-0.5 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded bg-[#ffffffb3]" />
@@ -326,6 +348,8 @@ export default function PhaseBar({
           onPointerDown={(e) => beginDrag(e, "resize-right")}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
           className="absolute right-0 top-0 h-full w-2.5 cursor-ew-resize opacity-0 group-hover:opacity-100"
         >
           <span className="absolute right-0.5 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded bg-[#ffffffb3]" />
