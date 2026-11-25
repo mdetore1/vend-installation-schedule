@@ -14,6 +14,29 @@ export function toISO(date) {
   return `${y}-${m}-${d}`;
 }
 
+// A complete, plausible "YYYY-MM-DD" — a native date input fires change
+// events mid-typing with years like 0002 or 0202, which shouldn't be saved.
+export function isCompleteDate(str) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(str || "") && Number(str.slice(0, 4)) >= 2000;
+}
+
+// Turns a start/end edit into a patch that can't leave the range inverted:
+// moving the start past the end drags the end along (keeping the phase's
+// length), and moving the end before the start drags the start back.
+// Returns null for an incomplete date (mid-typing) — nothing to save yet.
+export function orderedDatePatch(phase, patch) {
+  const value = patch.start ?? patch.end;
+  if (!isCompleteDate(value)) return null;
+  const length = Math.max(diffDays(parseDate(phase.start), parseDate(phase.end)), 1);
+  if (patch.start != null && patch.start > phase.end) {
+    return { start: patch.start, end: toISO(addDays(parseDate(patch.start), length)) };
+  }
+  if (patch.end != null && patch.end < phase.start) {
+    return { end: patch.end, start: toISO(addDays(parseDate(patch.end), -length)) };
+  }
+  return patch;
+}
+
 export function startOfDay(date) {
   const d = new Date(date);
   d.setHours(0, 0, 0, 0);

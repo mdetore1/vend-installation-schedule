@@ -544,10 +544,11 @@ export function useScheduleStore() {
     const loc = data.locations.find((l) => l.id === locId);
     const phase = loc?.phases.find((p) => p.id === phaseId);
     if (!phase) return;
-    await supabase
-      .from("phases")
-      .update(phaseToRow({ ...phase, ...patch }))
-      .eq("id", phaseId);
+    const next = { ...phase, ...patch };
+    // Never save an inverted range — it renders as a 1-day sliver that no
+    // drag can fix (every new end lands "before the start" and is refused).
+    if (("start" in patch || "end" in patch) && next.end < next.start) return;
+    await supabase.from("phases").update(phaseToRow(next)).eq("id", phaseId);
   }
 
   async function shiftPhasesByIds(phaseIds, deltaDays) {

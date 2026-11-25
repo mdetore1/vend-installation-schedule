@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { AlertTriangle, Check, Copy, Trash2, UserX, X } from "lucide-react";
 import { Field, TextInput, Select, Toggle, Checkbox } from "../fields";
-import { parseDate, toISO, addDays, diffDays, formatShort, UNASSIGNED } from "../../lib/dateUtils";
+import { parseDate, toISO, addDays, diffDays, formatShort, orderedDatePatch, UNASSIGNED } from "../../lib/dateUtils";
 import { useAnchoredPosition, useCenteredTooltipPosition } from "../../lib/useAnchoredPosition";
 
 const MOVE_THRESHOLD = 3;
@@ -488,7 +488,10 @@ export default function PhaseBar({
                     type="date"
                     value={phase.start}
                     max={phase.end}
-                    onChange={(e) => onChange({ start: e.target.value })}
+                    onChange={(e) => {
+                      const patch = orderedDatePatch(phase, { start: e.target.value });
+                      if (patch) onChange(patch);
+                    }}
                   />
                 </Field>
                 <Field label="End">
@@ -496,7 +499,10 @@ export default function PhaseBar({
                     type="date"
                     value={phase.end}
                     min={phase.start}
-                    onChange={(e) => onChange({ end: e.target.value })}
+                    onChange={(e) => {
+                      const patch = orderedDatePatch(phase, { end: e.target.value });
+                      if (patch) onChange(patch);
+                    }}
                   />
                 </Field>
               </div>
