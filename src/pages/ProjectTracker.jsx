@@ -23,6 +23,7 @@ import TeamManagerButton from "../components/timeline/TeamManagerButton";
 import LocationFilter from "../components/timeline/LocationFilter";
 import LocationPicker from "../components/timeline/LocationPicker";
 import TimelineGrid from "../components/timeline/TimelineGrid";
+import CalendarDownloadButton from "../components/timeline/CalendarDownloadButton";
 import CompletedStrip from "../components/timeline/CompletedStrip";
 import QueueStrip from "../components/timeline/QueueStrip";
 import AddLocationForm from "../components/timeline/AddLocationForm";
@@ -630,6 +631,15 @@ export default function ProjectTracker({ isAdmin = true }) {
         >
           <Eye size={13} /> Customer view
         </button>
+        {!(customerView && selectedLocationIds.size === 0) && (
+          <CalendarDownloadButton
+            locations={activeLocations}
+            groups={groups}
+            team={data.team}
+            companyEvents={data.companyEvents || []}
+            includeTimeOff={!customerView}
+          />
+        )}
         {isAdmin && !customerView && (
           <button
             type="button"
