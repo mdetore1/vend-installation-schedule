@@ -638,6 +638,7 @@ export default function ProjectTracker({ isAdmin = true }) {
             team={data.team}
             companyEvents={data.companyEvents || []}
             includeTimeOff={!customerView}
+            includeInternal={!customerView}
           />
         )}
         {isAdmin && !customerView && (

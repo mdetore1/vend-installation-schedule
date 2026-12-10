@@ -3,10 +3,11 @@
 // chosen month range. Drawn straight onto a canvas rather than screenshotting
 // the live grid, so it's crisp, always light-themed and fits a 16:9 slide.
 import { addDays, addMonths, buildWeekendBands, diffDays, formatShort, hexToRgba, parseDate, todayStart } from "./dateUtils";
+import { formatArr, totalArr } from "./dealAmount";
 
 const W = 1920;              // logical width (exported at 2x)
 const SCALE = 2;
-const LABEL_W = 320;
+const LABEL_W = 400;
 const TL_W = W - LABEL_W;
 const TITLE_H = 76;
 const QUARTER_H = 26;
@@ -77,7 +78,7 @@ function packLanes(items) {
   return Math.max(laneEnds.length, 1);
 }
 
-export async function renderCalendarImage({ locations = [], groups = [], team = [], companyEvents = [], startMonth, endMonth, includeTimeOff = true, title = "Installation Schedule" }) {
+export async function renderCalendarImage({ locations = [], groups = [], team = [], companyEvents = [], startMonth, endMonth, includeTimeOff = true, includeInternal = true, title = "Installation Schedule" }) {
   try { await document.fonts?.ready; } catch { /* draw with fallbacks */ }
 
   const rangeStart = monthKeyToDate(startMonth);
@@ -134,6 +135,22 @@ export async function renderCalendarImage({ locations = [], groups = [], team = 
       return { loc, items, lanes, h: Math.max(LOC_MIN_H, lanes * LOC_LANE_H + ROW_PAD * 2 - (LOC_LANE_H - LOC_BAR_H)) };
     })
     .filter(Boolean);
+
+  // ARR + sales person (right side of each label). A group's ARR shows once,
+  // as the group total, on its topmost row in the image — same as the grid.
+  if (includeInternal) {
+    const shownGroups = new Set();
+    for (const row of locRows) {
+      const g = groupByName.get(row.loc.name);
+      let arr = row.loc.dealAmount || 0;
+      if (g) {
+        arr = shownGroups.has(g.id) ? 0 : totalArr(locations.filter((l) => g.memberNames.includes(l.name)));
+        shownGroups.add(g.id);
+      }
+      row.arr = arr ? `${formatArr(arr)} ARR` : "";
+      row.sales = teamById[row.loc.salesPersonId]?.name || row.loc.salesRep || "";
+    }
+  }
 
   const eventRowH = eventLanes ? eventLanes * LANE_H + ROW_PAD * 2 - (LANE_H - BAR_H) : 0;
   const oooRowH = oooLanes ? oooLanes * LANE_H + ROW_PAD * 2 - (LANE_H - BAR_H) : 0;
@@ -257,7 +274,19 @@ export async function renderCalendarImage({ locations = [], groups = [], team = 
     const { loc, items, h } = row;
     // label
     const g = groupByName.get(loc.name);
-    const lx = 20, maxLW = LABEL_W - 36;
+    const arrFont = font(700, 13), salesFont = font(500, 12);
+    const rightW = Math.max(row.arr ? textW(arrFont, row.arr) : 0, row.sales ? Math.min(textW(salesFont, row.sales), 130) : 0);
+    const rx = LABEL_W - 18;
+    if (row.arr) {
+      ctx.font = arrFont; ctx.fillStyle = C.ink; ctx.textAlign = "right";
+      ctx.fillText(row.arr, rx, y + (row.sales ? h / 2 - 9 : h / 2));
+    }
+    if (row.sales) {
+      ctx.font = salesFont; ctx.fillStyle = C.slate400; ctx.textAlign = "right";
+      ctx.fillText(ellipsize(ctx, row.sales, 130), rx, y + (row.arr ? h / 2 + 10 : h / 2));
+    }
+    ctx.textAlign = "left";
+    const lx = 20, maxLW = LABEL_W - 38 - (rightW ? rightW + 14 : 0);
     const hasPlace = !!loc.place;
     const lines = (g ? 1 : 0) + 1 + (hasPlace ? 1 : 0);
     let ly = y + h / 2 - ((lines - 1) * 17) / 2;

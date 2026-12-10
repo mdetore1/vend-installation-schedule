@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, ImageDown } from "lucide-react";
 import { defaultCalendarRange, renderCalendarImage } from "../../lib/calendarImage";
 
-export default function CalendarDownloadButton({ locations, groups, team, companyEvents, includeTimeOff = true }) {
+export default function CalendarDownloadButton({ locations, groups, team, companyEvents, includeTimeOff = true, includeInternal = true }) {
   const [open, setOpen] = useState(false);
   const [range, setRange] = useState(defaultCalendarRange);
   const [busy, setBusy] = useState(null);       // "download" | "copy" | null
@@ -23,7 +23,7 @@ export default function CalendarDownloadButton({ locations, groups, team, compan
 
   const invalid = !range.startMonth || !range.endMonth || range.endMonth < range.startMonth;
 
-  const render = () => renderCalendarImage({ locations, groups, team, companyEvents, includeTimeOff, ...range });
+  const render = () => renderCalendarImage({ locations, groups, team, companyEvents, includeTimeOff, includeInternal, ...range });
 
   async function download() {
     setBusy("download"); setError("");
