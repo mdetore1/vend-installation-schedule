@@ -7,9 +7,9 @@
 import { addDays, addMonths, buildWeekendBands, diffDays, formatShort, hexToRgba, parseDate, todayStart } from "./dateUtils";
 import { formatArr, totalArr } from "./dealAmount";
 
-const SCALE = 2;              // export at 2x for crisp text on a projector
+const OUT_W = 3800;           // target exported pixel width (crisp on a projector)
 const ASPECT = 2;             // target width : height
-const MIN_W = 1500;
+const MIN_W = 1000;           // few rows → narrower canvas → everything reads bigger
 const MAX_W = 2800;
 const QUARTER_H = 24;
 const MONTH_H = 32;
@@ -205,15 +205,23 @@ export async function renderCalendarImage({ locations = [], groups = [], team = 
     const H = HEADER_H + eventRowH + oooRowH + rows.reduce((s, r) => s + r.h, 0) + emptyH;
     return { W, ppd, xOf, events, eventLanes, eventRowH, ooo, oooLanes, oooRowH, rows, emptyH, H };
   };
+  // width follows height (stacking depends on width, so settle it twice)
   let L = layout(1920);
-  L = layout(Math.round(Math.min(Math.max(L.H * ASPECT, MIN_W), MAX_W)));
-  // pad the bottom so the image keeps the slide shape even when it's short
+  for (let i = 0; i < 2; i++) L = layout(Math.round(Math.min(Math.max(L.H * ASPECT, MIN_W), MAX_W)));
   const W = L.W;
-  const H = Math.max(Math.ceil(L.H), Math.round(W / (ASPECT + 0.6)));
+  // still short of the slide shape (few locations): give the location rows
+  // the spare height, up to ~1.8x each, with their bars kept centered
+  const spare = W / ASPECT - L.H;
+  if (spare > 0 && L.rows.length) {
+    const per = spare / L.rows.length;
+    L.rows.forEach((r) => { const add = Math.min(per, r.h * 0.8); r.offset = add / 2; r.h += add; L.H += add; });
+  }
+  const H = Math.ceil(L.H);
+  const SCALE = Math.min(Math.max(OUT_W / W, 2), 4);
 
   const canvas = document.createElement("canvas");
-  canvas.width = W * SCALE;
-  canvas.height = H * SCALE;
+  canvas.width = Math.round(W * SCALE);
+  canvas.height = Math.round(H * SCALE);
   const ctx = canvas.getContext("2d");
   ctx.scale(SCALE, SCALE);
   ctx.textBaseline = "middle";
@@ -322,7 +330,7 @@ export async function renderCalendarImage({ locations = [], groups = [], team = 
 
     // phases: solid = confirmed, tinted + dashed = proposed, dashed gray = unassigned
     items.forEach((it) => {
-      const top = y + LOC_PAD + it.lane * LOC_LANE_H;
+      const top = y + (row.offset || 0) + LOC_PAD + it.lane * LOC_LANE_H;
       const owner = teamById[it.ownerId]?.color || null;
       const fill = (p, t, hh, r) => {
         roundRect(ctx, p.bx0, t, p.bw, hh, r);
